@@ -10,7 +10,7 @@ LEFT_SUIT_INDEX = {
 
 RANK_ORDER = {"N": 1, "T": 2, "J": 3, "Q": 4, "K": 5, "A": 6}
 
-BIDDING_ACTIONS = set(["PASS", "PICK", "C", "H", "D", "S", "ALONE", "ALONEC", "ALONEH", "ALONED", "ALONES"])
+BIDDING_ACTIONS = set(["PASS", "PICK", "C", "H", "D", "S", "ALONE", "ALONE_C", "ALONE_H", "ALONE_D", "ALONE_S"])
 
 CARD_TO_IDX = {
     "CA" : 0,
