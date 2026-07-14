@@ -1,5 +1,6 @@
 from game_state import *
 import math
+import time
 '''
 Class for handling node information and creating game tree
 '''
@@ -11,7 +12,6 @@ class Node:
         self.visits = 0
         self.children = []
         self.total_reward = 0
-
     
     '''
     Function to get untried moves out of possible legal moves
@@ -39,41 +39,54 @@ class Node:
     '''
     Function to update the node data
     '''
-    def update_node(self, terminal_state, root_player):
+
+    def update_node(self, terminal_state, root_player, start_team1_score, start_team2_score):
         self.visits += 1
 
-        # Calculate tricks for each team
-        team1_tricks = terminal_state.final_tricks[0] + terminal_state.final_tricks[2]
-        team2_tricks = terminal_state.final_tricks[1] + terminal_state.final_tricks[3]
-        
-        root_team = root_player % 2
-        
-        if root_team == 0:  # Team 1
-            reward = team1_tricks / 5.0
-        else:  # Team 2
-            reward = team2_tricks / 5.0
+        team1_delta = terminal_state.team1_score - start_team1_score
+        team2_delta = terminal_state.team2_score - start_team2_score
 
-        
+        root_team = root_player % 2
+
+        if root_team == 0:  # Team 1
+            net = team1_delta - team2_delta
+        else:  # Team 2
+            net = team2_delta - team1_delta
+
+        # net ranges from -4 (opponent alone march) to +4 (own alone march)
+        reward = (net + 4) / 8.0
+
         self.total_reward += reward
         
 
 '''
 Class for running simulation on root node; called from main game loop
 '''
+
 def ISMCTS(root_state: EuchreGameState, max_iters=10000):
+    start_time = time.time()
     
     # Initialize root node
     root_node = Node()
     root_player = root_state.active_player
     root_state.hand_over = False
 
+    # Track statistics
+    total_determinizations = 0
+    total_node_expansions = 0
+    total_rollout_moves = 0
+
     # loop to do n determinizations
     for iter in range(max_iters):
         det_state = root_state.clone_and_determinize()
+        total_determinizations += 1
         current_node = root_node
 
+        start_team1_score = root_state.team1_score
+        start_team2_score = root_state.team2_score
+
         # find leaf node (i.e. not fully expanded and not terminal)
-        while (legal_moves :=det_state.get_legal_moves()) and not current_node.get_untried_moves(legal_moves):
+        while (legal_moves := det_state.get_legal_moves()) and not current_node.get_untried_moves(legal_moves):
             # select node
             current_node = current_node.get_best_child(legal_moves)
             det_state.apply_move(current_node.move)
@@ -85,23 +98,55 @@ def ISMCTS(root_state: EuchreGameState, max_iters=10000):
             player = det_state.active_player
             det_state.apply_move(move)
             current_node = current_node.add_child(move, player)
+            total_node_expansions += 1
 
         # rollout
+        rollout_moves = 0
         while (available_moves := det_state.get_legal_moves()) and not det_state.hand_over:
             det_state.apply_move(random.choice(available_moves))
+            rollout_moves += 1
+        total_rollout_moves += rollout_moves
 
         # backpropogate the results of full payout
         while current_node is not None:
-            current_node.update_node(det_state, root_player)
+            current_node.update_node(det_state, root_player, start_team1_score, start_team2_score)
             current_node = current_node.parent
     
+    decision_time = time.time() - start_time
+
     if not root_node.children:
         # Fallback: return a random legal move
-        return random.choice(root_state.get_legal_moves())
+        return random.choice(root_state.get_legal_moves()), {
+            'decision_time': decision_time,
+            'determinizations': total_determinizations,
+            'node_expansions': total_node_expansions,
+            'avg_rollout_depth': total_rollout_moves / max_iters if max_iters > 0 else 0
+        }
 
-    # take best child from root_node, this is our best move based on the playouts from above
-    best_child = max(root_node.children, key=lambda x: (x.total_reward / x.visits))
-    # print(f"\n>>> Selected move: {best_child.move} <<<\n")
+    # DEBUG_SECTION: take best child from root_node, this is our best move based on the playouts from above
+    # print(f"\n=== ISMCTS Results for Player {root_player} ===")
+    # print(f"Total iterations: {max_iters}")
+    # print(f"Decision time: {decision_time:.3f}s")
+    # print(f"Root node visits: {root_node.visits}")
+    # print(f"Node expansions: {total_node_expansions}")
+    # print(f"Avg rollout depth: {total_rollout_moves / max_iters:.1f}")
+    # print("\nMove evaluations:")
     
+    for child in sorted(root_node.children, key=lambda x: x.total_reward / x.visits, reverse=True):
+        avg_reward = child.total_reward / child.visits
+        # print(f"  {child.move:12s} - Visits: {child.visits:4d}, Avg Reward: {avg_reward:.3f}")
 
-    return best_child.move
+    best_child = max(root_node.children, key=lambda x: (x.total_reward / x.visits))
+    # print(f"\n>>> Selected move: {best_child.move} (Time: {decision_time:.3f}s) <<<\n")
+    
+    stats = {
+        'decision_time': decision_time,
+        'determinizations': total_determinizations,
+        'node_expansions': total_node_expansions,
+        'avg_rollout_depth': total_rollout_moves / max_iters if max_iters > 0 else 0,
+        'root_visits': root_node.visits,
+        'best_move_visits': best_child.visits,
+        'best_move_reward': best_child.total_reward / best_child.visits
+    }
+
+    return best_child.move, stats

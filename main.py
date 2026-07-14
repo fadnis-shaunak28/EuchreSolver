@@ -11,10 +11,10 @@ def run_game():
     while not state.game_over and move_count < max_moves:
         if state.active_player % 2 != smart_team:
             # Determine how non-ismcts team should play
-            # best_move = ISMCTS(root_state=state, max_iters=500)
+            # best_move, stats = ISMCTS(root_state=state, max_iters=100)
             best_move = random.choice(state.get_legal_moves())
         else:
-            best_move = ISMCTS(root_state=state, max_iters=500)
+            best_move, stats = ISMCTS(root_state=state, max_iters=100)
         
         state.apply_move(best_move)  # Apply move AFTER the if/else, not inside
         move_count += 1
